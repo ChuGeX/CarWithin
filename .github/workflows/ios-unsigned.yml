@@ -1,0 +1,68 @@
+name: iOS 未签名 IPA 构建
+
+# 手动触发: Actions 页面 → iOS 未签名 IPA 构建 → Run workflow
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v4
+
+      # 从 Secrets 解码配件认证身份 (公钥证书链/叶子证书/P-256 私钥)
+      # generate_project.py 会把 App/BundledIdentity/* 全部打包进 IPA 资源
+      - name: 恢复配件认证身份
+        env:
+          CERT_P7B: ${{ secrets.CERT_P7B }}
+          LEAF_CER: ${{ secrets.LEAF_CER }}
+          PRIVATE_X963: ${{ secrets.PRIVATE_X963 }}
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          mapping = {
+              "CERT_P7B": "certificate.p7b",
+              "LEAF_CER": "leaf.cer",
+              "PRIVATE_X963": "private.x963",
+          }
+          os.makedirs("App/BundledIdentity", exist_ok=True)
+          for env_name, filename in mapping.items():
+              raw = os.environ[env_name].strip()
+              data = base64.b64decode(raw, validate=True)
+              out = os.path.join("App/BundledIdentity", filename)
+              with open(out, "wb") as f:
+                  f.write(data)
+              os.chmod(out, 0o600)
+              print(f"{filename}: {len(data)} bytes")
+          PY
+
+      - name: 生成 Xcode 工程 (Bundle ID 与官方发布一致, 保证 Sideloadly 覆盖安装)
+        run: python3 Tools/generate_project.py
+        env:
+          TDS_BUNDLE_IDENTIFIER: com.hanlinzhou.SameDeviceCarPlayPoC
+
+      - name: 构建 (未签名)
+        run: |
+          set -o pipefail
+          xcodebuild -project TDSCarKit.xcodeproj -scheme TDSCarKit \
+            -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO \
+            -derivedDataPath build/source | tail -40
+
+      - name: 打包 IPA
+        run: |
+          APP="build/source/Build/Products/Release-iphoneos/TDSCarKit.app"
+          test -d "$APP"
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+          cd build
+          zip -qry CarWithin-unsigned.ipa Payload
+          cd ..
+          ls -l build/CarWithin-unsigned.ipa
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarWithin-unsigned-ipa
+          path: build/CarWithin-unsigned.ipa
+          retention-days: 30
