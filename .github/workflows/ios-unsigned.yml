@@ -6,7 +6,9 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    # macos-15 (arm64) 高峰期容量紧张长时间排不上队, 改用排队压力小的 Intel runner;
+    # macos-13 自带 Xcode 15.4 (Swift 5.10), 满足本项目构建要求
+    runs-on: macos-13
     steps:
       - name: 检出源码
         uses: actions/checkout@v4
