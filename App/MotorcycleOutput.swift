@@ -114,11 +114,11 @@ final class MotorcycleOutput {
                         if ProcessInfo.processInfo.systemUptime - connectedAt >= 60 { attempts = 1 }
                     }
                     erya?.close(); kove450RR?.close(); yunmo?.close(); thinker?.close(); shouqu?.close()
-                    // 轻量重置 (勿调 close(): 其 acceptingFrames=false 会关闭帧接收闸门, 重连后永远无画面)
+                    // 轻量重置 (勿调 close(): 其 acceptingFrames=false 会关闭帧接收闸门, 重连后永远无画面;
+                    // 亦勿清 latest: 锁屏期间 CarPlay 源停更, 保留最后画面才能让重连后立即恢复发送、保持会话)
                     queue.sync {
                         decoder?.invalidate(); decoder = nil
                         encoder?.invalidate(); encoder = nil
-                        latest = nil
                     }
                     guard active else { break }
                     let backoff = min(30, 1 << min(max(attempts - 1, 0), 5))
