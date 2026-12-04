@@ -4,7 +4,7 @@ import Foundation
 enum MotorcycleProfile: String, CaseIterable {
     case cfmoto700MT, cfmoto800MT, cfmoto675SRR, benelliTRK, vogeDS800X, zontes368E, zontes368G, zontes703RR, qjSRT550
     case kove625X, moriniXCape1200, kove450Rally, kove800X, shouqu, koveInstrument, ns150la, sundiroNS125LA, ns150gx25
-    case zongshenRT150E, kove450RRManIsland2, shouqu5, shouqu62, shouqu5JPEG
+    case zongshenRT150E, kove450RRManIsland2, shouqu5, shouqu62, shouqu5JPEG, wespInstrument
 
     case kove650, qjSaisai600RS, cfmoto500SR, vogeSR150C, kove800XEasyConn, kove800XTravel24, kove450R, kove450RR, kove450RRHighPerf
 
@@ -13,7 +13,7 @@ enum MotorcycleProfile: String, CaseIterable {
     enum Transport { case easyConn, yunmo, thinkerRide, shouqu, erya, kove24, kove450RRH264, kove800XEY }
     var transport: Transport {
         switch self {
-        case .koveInstrument, .kove650, .kove450RR: return .erya
+        case .koveInstrument, .kove650, .kove450RR, .wespInstrument: return .erya
         case .kove800XHard: return .kove800XEY
         case .kove800XTravel24: return .kove24
         case .kove450RRManIsland2: return .kove450RRH264
@@ -29,7 +29,7 @@ enum MotorcycleProfile: String, CaseIterable {
             .benelliTRK: "贝纳利 TRK 502/702/702X", .vogeDS800X: "无极 DS800X", .zontes368E: "升仕 368E",
             .zontes368G: "升仕 368G", .zontes703RR: "升仕 703RR", .qjSRT550: "钱江 SRT550",
             .kove625X: "凯越 625X", .moriniXCape1200: "摩托莫里尼 X-Cape 1200",
-            .kove450Rally: "凯越 450 Rally", .kove800X: "凯越 800X", .shouqu: "首驱4.3寸", .shouqu5: "首驱5寸 H.264", .shouqu5JPEG: "首驱5寸 JPEG", .shouqu62: "首驱6.2寸", .koveInstrument: "凯越仪表",
+            .kove450Rally: "凯越 450 Rally", .kove800X: "凯越 800X", .shouqu: "首驱4.3寸", .shouqu5: "首驱5寸 H.264", .shouqu5JPEG: "首驱5寸 JPEG", .shouqu62: "首驱6.2寸", .koveInstrument: "凯越仪表", .wespInstrument: "ESP 仪表 (WESP)",
             .ns150la: "新大洲本田 NS150LA",
             .sundiroNS125LA: "本田 NS125LA 5 寸",
             .ns150gx25: "NS150GX（25 款）",
@@ -46,14 +46,14 @@ enum MotorcycleProfile: String, CaseIterable {
         if self == .kove800XHard { return 592 }
         if self == .shouqu5JPEG { return 800 }
         if let shouquVideoSize { return shouquVideoSize.width }
-        switch self { case .kove800XEasyConn: return 448; case .kove800XTravel24: return 600; case .vogeSR150C: return 480; case .kove450RR, .kove450RRManIsland2: return 640; case .sundiroNS125LA, .qjSaisai600RS, .cfmoto500SR, .kove450RRHighPerf: return 800; case .zongshenRT150E: return 480; case .shouqu: return 960; case .kove625X, .koveInstrument: return 640; case .moriniXCape1200: return 1024
+        switch self { case .kove800XEasyConn: return 448; case .kove800XTravel24: return 600; case .vogeSR150C: return 480; case .kove450RR, .kove450RRManIsland2: return 640; case .sundiroNS125LA, .qjSaisai600RS, .cfmoto500SR, .kove450RRHighPerf: return 800; case .zongshenRT150E: return 480; case .shouqu: return 960; case .kove625X, .koveInstrument: return 640; case .wespInstrument: return 320; case .moriniXCape1200: return 1024
         case .kove450Rally: return 1280; case .kove800X: return 600; case .ns150la: return 896; case .ns150gx25: return 1600; default: return 1280 }
     }
     var height: Int {
         if self == .kove800XHard { return 800 }
         if self == .shouqu5JPEG { return 480 }
         if let shouquVideoSize { return shouquVideoSize.height }
-        switch self { case .cfmoto500SR: return 386; case .kove800XEasyConn: return 832; case .kove800XTravel24: return 1024; case .vogeSR150C: return 800; case .kove450RR, .kove450RRManIsland2: return 352; case .kove650, .kove450R: return 640; case .sundiroNS125LA, .qjSaisai600RS, .kove450RRHighPerf: return 480; case .zongshenRT150E: return 720; case .shouqu: return 416; case .kove625X, .koveInstrument: return 480; case .moriniXCape1200: return 464
+        switch self { case .cfmoto500SR: return 386; case .kove800XEasyConn: return 832; case .kove800XTravel24: return 1024; case .vogeSR150C: return 800; case .kove450RR, .kove450RRManIsland2: return 352; case .kove650, .kove450R: return 640; case .sundiroNS125LA, .qjSaisai600RS, .kove450RRHighPerf: return 480; case .zongshenRT150E: return 720; case .shouqu: return 416; case .kove625X, .koveInstrument: return 480; case .wespInstrument: return 240; case .moriniXCape1200: return 464
         case .kove450Rally: return 640; case .kove800X: return 1024; case .ns150la: return 768; case .ns150gx25: return 700; default: return 720 }
     }
     var shouquVideoSize: (width: Int, height: Int)? {
@@ -69,6 +69,7 @@ enum MotorcycleProfile: String, CaseIterable {
     }
     /// 本田车机固定把自己放在 P2P 网关位。
     var defaultAddress: String {
+        if self == .wespInstrument { return "192.168.4.1" }
         if self == .sundiroNS125LA || self == .kove450RRManIsland2 || self == .kove800XHard { return "192.168.13.1" }
         if self == .zongshenRT150E { return "" }
         return transport == .yunmo ? "192.168.4.1" : ""
@@ -80,6 +81,7 @@ enum MotorcycleProfile: String, CaseIterable {
         if self == .shouqu5JPEG { return "JPEG · TCP 10710" }
         if shouquVideoSize != nil { return CWL("H.264 · 跟随仪表尺寸") }
         if self == .kove650 { return "ITY · H.264 · 1280×640 · 25 FPS" }
+        if self == .wespInstrument { return "Erya · JPEG · 320×240 · 10 FPS · WESP ESP 仪表" }
         switch transport {
         case .kove800XEY: return "592×800 · H.264 · 30 FPS"
         case .kove450RRH264: return CWL("640×352 · H.264 · 目标 30 FPS · 原厂仪表")
@@ -102,6 +104,9 @@ enum MotorcycleProfile: String, CaseIterable {
         }
         if self == .koveInstrument {
             text += "\n" + CWL("适用于官方凯越 App 的 Wi-Fi 仪表方案，尚未确认具体车型。先手动加入仪表 Wi-Fi，IP 与端口按仪表二维码填写；默认画面端口 11111、控制端口 11113。仅支持 JPEG 420，暂不包含蓝牙配网、二维码扫描和车把控制。测试后请导出诊断日志，并反馈车型、仪表固件及官方 App 是否能投屏。")
+        }
+        if self == .wespInstrument {
+            text += "\n" + CWL("WESP (ESP32-S3) 仪表专用。iPhone 加入 ESP 热点后启动 CarPlay，仪表地址默认 192.168.4.1，画面端口 11111、控制端口 11113。JPEG 420 · 320×240 · 10 FPS，CarPlay 画面按 ESP 屏幕比例缩放输出。断线自动重连，息屏需开启「后台保持」。")
         }
         if self == .shouqu {
             text += "\n" + CWL("在系统设置加入 DIRECT-WJMT_ 开头的仪表 Wi-Fi，并核对 Wi-Fi 预设。IP 留空尝试本机网段 .1，失败时填写仪表实际地址。首次先前台测试；480×208 是投屏区域，仪表英寸数尚待确认。")
