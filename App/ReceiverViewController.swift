@@ -122,6 +122,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     /// the background (iOS ends CarPlay ~5 min after the screen locks — the render target, i.e.
     /// the phone screen, is gone), it is restarted once on return to the foreground.
     private var interruptedInBackground = false
+    /// Set at willEnterForeground; used to recognize CarPlay teardown callbacks that were
+    /// queued while the app was suspended and delivered only after return to the foreground.
+    private var foregroundedAt: Date?
     private enum BrowserBackgroundRecovery { case ready, awaitingVideo, timedOut }
     private var ninebotSourceRecoveryPending = false
     private var browserBackgroundRecovery: BrowserBackgroundRecovery = .ready
@@ -991,6 +994,20 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             self?.hideFullscreen()
         }
         receiver.onFailure = { [weak self] in self?.stop() }
+        receiver.onCarPlaySessionEnded = { [weak self] in
+            guard let self, self.running else { return }   // 主动 stop 触发的连接取消不算
+            switch UIApplication.shared.applicationState {
+            case .background:
+                self.interruptedInBackground = true
+            default:
+                // 挂起期间 iOS 拆除 CarPlay，NW 回调在回前台后才送达（可能早于/晚于 willEnterForeground）
+                if let at = self.foregroundedAt, Date().timeIntervalSince(at) < 15 {
+                    self.restartAfterBackgroundInterruption()
+                } else {
+                    self.interruptedInBackground = true    // 前台中途被拆除：下次回前台兜底重启
+                }
+            }
+        }
         bluetooth.onFailure = { [weak self] message in
             self?.stop()
             self?.statusLabel.text = message
@@ -2514,30 +2531,41 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         skippedLocalVideo = false
     }
     @objc private func foregrounded() {
+        foregroundedAt = Date()
         ensureInstrumentAutoStartTimer()
         refreshNetworkAddresses()
+        if interruptedInBackground {
+            interruptedInBackground = false
+            if running, receiver.hasActiveMediaSession() {
+                // 会话在挂起中幸存，无需重启
+            } else {
+                restartAfterBackgroundInterruption()
+                return
+            }
+        }
         guard running else {
             if !waitingForNetwork { modeChanged() }
-            resumeInterruptedCarPlayAfterForeground()
             return
         }
-        interruptedInBackground = false
         // Light/dark changes were ignored while off screen; send the current state once.
         DispatchQueue.main.async { [weak self] in self?.applyAppearance() }
     }
 
-    /// 锁屏约 5 分钟后 iOS 结束 CarPlay 会话（渲染目标即手机屏幕已消失），receiver 会在后台
-    /// 触发 stop()。回到前台时自动重启一次会话，免去手动点「重新启动」。
-    private func resumeInterruptedCarPlayAfterForeground() {
-        guard interruptedInBackground else { return }
-        interruptedInBackground = false
+    /// 锁屏约 5 分钟后 iOS 结束 CarPlay 会话（渲染目标即手机屏幕已消失，平台限制）。拆除路径
+    /// 只停媒体会话、不触发 stop()，因此 running 可能仍为 true —— 统一走完整重启（stop→重启）
+    /// 或在已停止时直接重新启动，免去手动点「重新启动」。
+    private func restartAfterBackgroundInterruption() {
         guard modeControl.selectedSegmentIndex == 1, !waitingForNetwork else { return }
         log(CWL("CarPlay 会话在后台被系统中断，回到前台自动重启"))
         statusLabel.text = CWL("CarPlay 会话在后台被中断，正在自动重启…")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-            guard let self, !self.running, !self.waitingForNetwork,
-                  self.modeControl.selectedSegmentIndex == 1 else { return }
-            self.toggleReceiver()
+        if running {
+            restartCarPlay(reason: CWL("后台会话被系统中断"))
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                guard let self, !self.running, !self.waitingForNetwork,
+                      self.modeControl.selectedSegmentIndex == 1 else { return }
+                self.toggleReceiver()
+            }
         }
     }
     @objc private func backgrounded() {

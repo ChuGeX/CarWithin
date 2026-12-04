@@ -100,6 +100,10 @@ final class NativeReceiver {
     var onAirPlayReady: ((UUID) -> Void)?
     var onVideoOutputState: ((String) -> Void)?
     var onFailure: (() -> Void)?
+    /// Fired when an established CarPlay media session is torn down (control connection ended
+    /// or the iPhone sent a full TEARDOWN). Lets the controller distinguish "the system killed
+    /// the session in the background" from "the session survived suspension".
+    var onCarPlaySessionEnded: (() -> Void)?
 
     /// BMS updates are serialized with output startup; CoreGraphics images are
     /// immutable and reused by the instrument encoder until the next update.
@@ -375,8 +379,12 @@ final class NativeReceiver {
                         DispatchQueue.main.async { [weak self] in self?.onControlConnected?() }
                         self.receive(connection, id: id, state: state, configuration: configuration, identity: identity)
                     case .failed, .cancelled:
+                        let hadMedia = state.media != nil
                         if self.usesKoveVideoLifecycle { self.closeMediaSession(id: id, state: state) }
                         else { state.media?.stop(); self.sessions.removeValue(forKey: id); self.connections.removeValue(forKey: id) }
+                        if hadMedia {
+                            DispatchQueue.main.async { [weak self] in self?.onCarPlaySessionEnded?() }
+                        }
                     default: break
                     }
                 }
@@ -396,6 +404,8 @@ final class NativeReceiver {
     }
     func stop() { queue.async { [weak self] in self?.stopOnQueue() } }
     private var activeMedia: CarPlayMediaSession? { sessions.values.first(where: { $0.media != nil })?.media }
+    /// 供回前台判断：CarPlay 媒体会话是否仍在（App 挂起后是否幸存）。
+    func hasActiveMediaSession() -> Bool { queue.sync { activeMedia != nil } }
     /// All fingers currently held by `source` (normalized 0…1); an empty list releases them.
     func touches(source: String, _ points: [TouchPoint]) {
         queue.async { [weak self] in
@@ -799,6 +809,7 @@ final class NativeReceiver {
             if try state.media?.teardown(request.body) == true {
                 state.media = nil
                 log("CarPlay TEARDOWN: all media stopped; control connection may remain open")
+                DispatchQueue.main.async { [weak self] in self?.onCarPlaySessionEnded?() }
             }
             return RTSPResponse()
         default:
