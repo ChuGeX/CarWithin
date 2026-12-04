@@ -1841,9 +1841,14 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     /// 进程在后台被 iOS 杀死时内存态全丢，应用内自动重启无从谈起 —— 持久化恢复意图，
     /// 下次启动（用户解锁后点开 App）自动重建 CarPlay + 仪表会话，免去手动点「启动」。
     private func resumePendingCarPlayAfterLaunch() {
+        let pending = UserDefaults.standard.bool(forKey: Self.resumePendingKey)
+        if pending {
+            log(CWL("存在未结束会话标记：running={1} 等待网络={2} 身份={3} 模式={4}",
+                [String(running), String(waitingForNetwork), String(identity != nil),
+                 String(modeControl.selectedSegmentIndex)]))
+        }
         guard !running, !waitingForNetwork, identity != nil, !launchedTransportTest,
-              modeControl.selectedSegmentIndex == 1,
-              UserDefaults.standard.bool(forKey: Self.resumePendingKey) else { return }
+              modeControl.selectedSegmentIndex == 1, pending else { return }
         // 只恢复一次：启动失败不再循环重试；成功后 start 会重新置位。
         UserDefaults.standard.set(false, forKey: Self.resumePendingKey)
         log(CWL("检测到上次会话未正常结束，启动时自动恢复 CarPlay"))
