@@ -521,6 +521,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             self?.checkForUpdates(manual: false)
         }
+        resumePendingCarPlayAfterLaunch()
         #if DEBUG
         if !launchedTransportTest, ProcessInfo.processInfo.arguments.contains("--test-same-device-transport") {
             launchedTransportTest = true
@@ -1833,8 +1834,32 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             log(CWL("无法保存身份导入结果：{1}", [String(describing: error.localizedDescription)]))
         }
     }
+    /// 上个会话是否未正常结束（进程被 iOS 杀死、异常断开等）：用于启动时自动恢复。
+    /// 只有用户手动点「停止」才清除；stop() 的其他调用方（失败、后台策略、重启中转）不清。
+    private static let resumePendingKey = "carPlayResumePending"
+
+    /// 进程在后台被 iOS 杀死时内存态全丢，应用内自动重启无从谈起 —— 持久化恢复意图，
+    /// 下次启动（用户解锁后点开 App）自动重建 CarPlay + 仪表会话，免去手动点「启动」。
+    private func resumePendingCarPlayAfterLaunch() {
+        guard !running, !waitingForNetwork, identity != nil, !launchedTransportTest,
+              modeControl.selectedSegmentIndex == 1,
+              UserDefaults.standard.bool(forKey: Self.resumePendingKey) else { return }
+        // 只恢复一次：启动失败不再循环重试；成功后 start 会重新置位。
+        UserDefaults.standard.set(false, forKey: Self.resumePendingKey)
+        log(CWL("检测到上次会话未正常结束，启动时自动恢复 CarPlay"))
+        statusLabel.text = CWL("正在自动恢复上次的 CarPlay 会话…")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, !self.running, !self.waitingForNetwork,
+                  self.modeControl.selectedSegmentIndex == 1 else { return }
+            self.toggleReceiver()
+        }
+    }
+
     @objc private func toggleReceiver() {
-        if running || waitingForNetwork { stop(); return }
+        if running || waitingForNetwork {
+            UserDefaults.standard.set(false, forKey: Self.resumePendingKey)
+            stop(); return
+        }
         if !restartingAutomatically { networkRestartCount = 0 }
         clearStartupHint()
         updateCheckTask?.cancel()
@@ -1926,6 +1951,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             if keepAliveSwitch.isOn { keepAlive.start() }
             view.endEditing(true)
             running = true; modeControl.isEnabled = false; setEditing(false)
+            UserDefaults.standard.set(true, forKey: Self.resumePendingKey)
             antBMS.recordingVehicleName = headUnitOutput.selectedTitle
             antBMS.setReceiving(true)
             startButton.setTitle(CWL("停止 CarPlay"), for: .normal)
