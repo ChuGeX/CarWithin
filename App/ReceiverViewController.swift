@@ -118,6 +118,10 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private var lightLevel = 0
     private var restartingAutomatically = false
     private var pendingRestartReason: String?
+    /// True when CarPlay was running at background entry; if the session was torn down while in
+    /// the background (iOS ends CarPlay ~5 min after the screen locks — the render target, i.e.
+    /// the phone screen, is gone), it is restarted once on return to the foreground.
+    private var interruptedInBackground = false
     private enum BrowserBackgroundRecovery { case ready, awaitingVideo, timedOut }
     private var ninebotSourceRecoveryPending = false
     private var browserBackgroundRecovery: BrowserBackgroundRecovery = .ready
@@ -2514,10 +2518,27 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         refreshNetworkAddresses()
         guard running else {
             if !waitingForNetwork { modeChanged() }
+            resumeInterruptedCarPlayAfterForeground()
             return
         }
+        interruptedInBackground = false
         // Light/dark changes were ignored while off screen; send the current state once.
         DispatchQueue.main.async { [weak self] in self?.applyAppearance() }
+    }
+
+    /// 锁屏约 5 分钟后 iOS 结束 CarPlay 会话（渲染目标即手机屏幕已消失），receiver 会在后台
+    /// 触发 stop()。回到前台时自动重启一次会话，免去手动点「重新启动」。
+    private func resumeInterruptedCarPlayAfterForeground() {
+        guard interruptedInBackground else { return }
+        interruptedInBackground = false
+        guard modeControl.selectedSegmentIndex == 1, !waitingForNetwork else { return }
+        log(CWL("CarPlay 会话在后台被系统中断，回到前台自动重启"))
+        statusLabel.text = CWL("CarPlay 会话在后台被中断，正在自动重启…")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, !self.running, !self.waitingForNetwork,
+                  self.modeControl.selectedSegmentIndex == 1 else { return }
+            self.toggleReceiver()
+        }
     }
     @objc private func backgrounded() {
         instrumentAutoStartGeneration = UUID()
@@ -2529,8 +2550,10 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         // before deciding the session cannot survive in the background.
         if keepAliveSwitch.isOn, !keepAlive.isRunning, keepAlive.start() { log(CWL("后台保持在进入后台时重试成功")) }
         if canRunInBackground {
+            interruptedInBackground = running
             log(keepAlive.isRunning ? CWL("App 已进入后台，CarPlay 继续运行") : CWL("App 已进入后台，由画中画保持运行"))
         } else {
+            interruptedInBackground = false
             log(CWL("App 已进入后台且没有画中画或后台保持，iOS 会挂起 App，已停止 CarPlay"))
             stop()
         }
